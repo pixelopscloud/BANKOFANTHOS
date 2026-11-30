@@ -1,0 +1,129 @@
+x-common: &common
+  PORT: "8080"
+  VERSION: "v1"
+  NAMESPACE: default
+  ENABLE_TRACING: "false"
+  ENABLE_METRICS: "false"
+  LOG_LEVEL: info
+  LOCAL_ROUTING_NUM: "883745000"
+  PUB_KEY_PATH: /tmp/.ssh/publickey
+
+x-demo: &demo
+  USE_DEMO_DATA: "True"
+  DEMO_LOGIN_USERNAME: testuser
+  DEMO_LOGIN_PASSWORD: bankofanthos
+
+x-apis: &apis
+  TRANSACTIONS_API_ADDR: ledgerwriter:8080
+  BALANCES_API_ADDR: balancereader:8080
+  HISTORY_API_ADDR: transactionhistory:8080
+  CONTACTS_API_ADDR: contacts:8080
+  USERSERVICE_API_ADDR: userservice:8080
+
+x-accounts: &accounts
+  ACCOUNTS_DB_URI: postgresql://accounts-admin:accounts-pwd@accounts-db:5432/accounts-db
+
+x-ledger: &ledger
+  SPRING_DATASOURCE_URL: jdbc:postgresql://ledger-db:5432/postgresdb
+  SPRING_DATASOURCE_USERNAME: admin
+  SPRING_DATASOURCE_PASSWORD: password
+
+x-pubkey: &pubkey
+  - ./keys/jwtRS256.key.pub:/tmp/.ssh/publickey:ro
+
+x-java: &java
+  POLL_MS: "100"
+  JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
+
+services:
+  accounts-db:
+    image: accounts-db:v1
+    environment:
+      <<: [*common, *demo]
+      POSTGRES_DB: accounts-db
+      POSTGRES_USER: accounts-admin
+      POSTGRES_PASSWORD: accounts-pwd
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U accounts-admin -d accounts-db"]
+      interval: 5s
+      retries: 60
+
+  ledger-db:
+    image: ledger-db:v1
+    environment:
+      <<: [*common, *demo]
+      POSTGRES_DB: postgresdb
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U admin -d postgresdb"]
+      interval: 5s
+      retries: 60
+
+  userservice:
+    image: userservice:v1
+    environment:
+      <<: [*common, *accounts]
+      TOKEN_EXPIRY_SECONDS: "3600"
+      PRIV_KEY_PATH: /tmp/.ssh/privatekey
+    volumes:
+      - ./keys/jwtRS256.key:/tmp/.ssh/privatekey:ro
+      - ./keys/jwtRS256.key.pub:/tmp/.ssh/publickey:ro
+    depends_on: &adb
+      accounts-db: { condition: service_healthy }
+
+  contacts:
+    image: contacts:v1
+    environment:
+      <<: [*common, *accounts]
+    volumes: *pubkey
+    depends_on: *adb
+
+  balancereader:
+    image: balancereader:v1
+    hostname: balancereader-local
+    environment:
+      <<: [*common, *ledger, *java]
+      CACHE_SIZE: "1000000"
+    volumes: *pubkey
+    depends_on: &ldb
+      ledger-db: { condition: service_healthy }
+
+  ledgerwriter:
+    image: ledgerwriter:v1
+    hostname: ledgerwriter-local
+    environment:
+      <<: [*common, *ledger, *apis, *java]
+    volumes: *pubkey
+    depends_on: *ldb
+
+  transactionhistory:
+    image: transactionhistory:v1
+    hostname: transactionhistory-local
+    environment:
+      <<: [*common, *ledger, *java]
+      CACHE_SIZE: "1000"
+      CACHE_MINUTES: "60"
+      HISTORY_LIMIT: "100"
+    volumes: *pubkey
+    depends_on: *ldb
+
+  frontend:
+    image: frontend:v1
+    environment:
+      <<: [*common, *apis]
+      SCHEME: http
+      DEFAULT_USERNAME: testuser
+      DEFAULT_PASSWORD: bankofanthos
+    volumes: *pubkey
+    ports:
+      - "8080:8080"
+
+  loadgenerator:
+    image: loadgenerator:v1
+    profiles: ["load"]
+    environment:
+      FRONTEND_ADDR: frontend:8080
+      USERS: "5"
+      LOG_LEVEL: error
+    depends_on: [frontend]
