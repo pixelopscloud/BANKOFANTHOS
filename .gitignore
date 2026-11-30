@@ -1,0 +1,8 @@
+target/
+*.key
+*.pem
+*.pub
+.env
+.terraform/
+*.tfstate*
+*.tfvars
