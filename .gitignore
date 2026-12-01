@@ -7,3 +7,4 @@ target/
 *.tfstate*
 *.tfvars
 .vscode/
+scripts/create-secrets.sh
