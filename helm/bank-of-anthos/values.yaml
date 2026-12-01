@@ -1,0 +1,74 @@
+global:
+  registry: CHANGE_ME
+  tag: v1
+
+# Sab services ki common config
+config:
+  PORT: "8080"
+  VERSION: v1
+  ENABLE_TRACING: "false"
+  ENABLE_METRICS: "false"
+  LOG_LEVEL: info
+  LOCAL_ROUTING_NUM: "883745000"
+  PUB_KEY_PATH: /tmp/.ssh/publickey
+  TRANSACTIONS_API_ADDR: ledgerwriter:8080
+  BALANCES_API_ADDR: balancereader:8080
+  HISTORY_API_ADDR: transactionhistory:8080
+  CONTACTS_API_ADDR: contacts:8080
+  USERSERVICE_API_ADDR: userservice:8080
+
+services:
+  frontend:
+    replicas: 1
+    port: 80
+    env:
+      SCHEME: http
+      DEFAULT_USERNAME: testuser
+      DEFAULT_PASSWORD: bankofanthos
+  userservice:
+    replicas: 1
+    port: 8080
+    secret: accounts-db-secret
+    privateKey: true
+    env:
+      TOKEN_EXPIRY_SECONDS: "3600"
+      PRIV_KEY_PATH: /tmp/.ssh/privatekey
+  contacts:
+    replicas: 1
+    port: 8080
+    secret: accounts-db-secret
+  balancereader:
+    replicas: 1
+    port: 8080
+    secret: ledger-db-secret
+    env:
+      POLL_MS: "100"
+      CACHE_SIZE: "1000000"
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
+  ledgerwriter:
+    replicas: 1
+    port: 8080
+    secret: ledger-db-secret
+    env:
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
+  transactionhistory:
+    replicas: 1
+    port: 8080
+    secret: ledger-db-secret
+    env:
+      POLL_MS: "100"
+      CACHE_SIZE: "1000"
+      CACHE_MINUTES: "60"
+      HISTORY_LIMIT: "100"
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
+
+databases:
+  accounts-db:
+    secret: accounts-db-secret
+  ledger-db:
+    secret: ledger-db-secret
+
+demoData:
+  USE_DEMO_DATA: "True"
+  DEMO_LOGIN_USERNAME: testuser
+  DEMO_LOGIN_PASSWORD: bankofanthos
