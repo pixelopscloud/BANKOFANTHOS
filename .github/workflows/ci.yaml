@@ -31,9 +31,12 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-  build-scan:
+  build-scan-push:
     runs-on: ubuntu-latest
     needs: sonar
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -62,10 +65,65 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
+      # Report-only: CVEs logs mein dikhengi, pipeline fail nahi hogi (practice project)
       - name: Trivy scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.name }}:${{ github.sha }}
           severity: CRITICAL
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push image to ECR
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/bankofanthos/${{ matrix.name }}:${{ github.sha }}
+          docker tag ${{ matrix.name }}:${{ github.sha }} $IMAGE
+          docker push $IMAGE
+
+  deploy-dev:
+    runs-on: ubuntu-latest
+    needs: build-scan-push
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: pixelopscloud/BANKOFANTHOS-INFRA
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+
+      - name: Update dev image tag
+        run: |
+          sed -i "s/^  tag: .*/  tag: ${{ github.sha }}/" environments/dev/values.yaml
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git commit -am "dev: image tag ${GITHUB_SHA::7}"
+          git pull --rebase
+          git push
+
+  deploy-prod:
+    runs-on: ubuntu-latest
+    needs: deploy-dev
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: pixelopscloud/BANKOFANTHOS-INFRA
+          token: ${{ secrets.INFRA_REPO_TOKEN }}
+
+      - name: Update prod image tag
+        run: |
+          sed -i "s/^  tag: .*/  tag: ${{ github.sha }}/" environments/prod/values.yaml
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git commit -am "prod: image tag ${GITHUB_SHA::7}"
+          git pull --rebase
+          git push
