@@ -1,5 +1,0 @@
-apiVersion: v2
-name: bank-of-anthos
-description: Bank of Anthos Helm chart
-version: 0.1.0
-appVersion: "v1"

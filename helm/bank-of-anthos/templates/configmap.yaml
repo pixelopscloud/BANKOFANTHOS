@@ -1,7 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: app-config
-data:
-  NAMESPACE: {{ .Release.Namespace | quote }}
-  {{- toYaml .Values.config | nindent 2 }}
